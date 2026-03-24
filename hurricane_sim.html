@@ -911,21 +911,20 @@ function drawForecast(adv){
   layersForecast.clearLayers();
   if(!adv) return;
   const pts=adv.fc;
+  // Forecast center line
   L.polyline(pts.map(p=>[p[1],p[2]]),{color:'orange',weight:2.5,dashArray:'10,7',opacity:0.9}).addTo(layersForecast);
-  if(pts.length>=3){
-    const right=[],left=[];
-    for(let i=0;i<pts.length;i++){
-      const p=pts[i],r=p[4];
-      if(r===0){right.push([p[1],p[2]]);left.push([p[1],p[2]]);continue;}
-      let dx,dy;
-      if(i<pts.length-1){dx=pts[i+1][2]-p[2];dy=pts[i+1][1]-p[1];}
-      else{dx=p[2]-pts[i-1][2];dy=p[1]-pts[i-1][1];}
-      const ang=Math.atan2(dx,dy),rD=r/60;
-      right.push([p[1]+rD*Math.cos(ang+Math.PI/2),p[2]+rD*Math.sin(ang+Math.PI/2)]);
-      left.push([p[1]+rD*Math.cos(ang-Math.PI/2),p[2]+rD*Math.sin(ang-Math.PI/2)]);
+  // Cone: draw circles at each forecast point (like NHC's actual cone method)
+  for(const p of pts){
+    const r=p[4]; // cone radius in nm
+    if(r>0){
+      L.circle([p[1],p[2]],{
+        radius:r*1852, // nm to meters
+        color:'orange',weight:1,dashArray:'5,5',
+        fillColor:'orange',fillOpacity:0.08,
+      }).addTo(layersForecast);
     }
-    L.polygon([...right,...left.reverse()],{color:'orange',weight:1,fillColor:'orange',fillOpacity:0.12,dashArray:'5,5'}).addTo(layersForecast);
   }
+  // Forecast position markers
   for(const p of pts){
     const cat=getCat(p[3]);
     L.circleMarker([p[1],p[2]],{radius:p[0]===0?6:5,color:cat.col,fillColor:cat.col,fillOpacity:p[0]===0?1:0.6,weight:p[0]===0?2:1})
