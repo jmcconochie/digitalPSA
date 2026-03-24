@@ -1,0 +1,280 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{float}
+
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+
+\title{Hurricane Forecast Track Simulator\\{\large Technical Documentation}}
+\author{digitalPSA Project}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Overview}
+% ============================================================
+
+The Hurricane Forecast Track Simulator is a single-page web application that allows users to experience historical Gulf of America hurricanes (1950--2024) in simulated real time. The user sees only what forecasters knew at each moment: the latest NHC advisory forecast track, cone of uncertainty, and NDBC buoy observations up to the simulated time.
+
+Key features:
+\begin{itemize}
+    \item 45+ Gulf hurricanes from 1950--2024, selectable via dropdown
+    \item Time slider with play/pause and adjustable speed (1x--12x)
+    \item NHC forecast track with cone of uncertainty (2004+ storms)
+    \item NDBC buoy stations with parametric wind/wave estimates
+    \item Real NDBC observations fetched on-demand and displayed as dots
+    \item Time series charts comparing parametric model, forecast, and real observations
+    \item Running maximum wind/wave tracking at each buoy
+\end{itemize}
+
+% ============================================================
+\section{Parametric Wind Model}
+\label{sec:wind_model}
+% ============================================================
+
+\subsection{Holland-type Radial Wind Profile}
+
+The wind field at a point located at distance $r$ (nautical miles) from the storm centre is estimated using a simplified Holland (1980) radial decay profile:
+
+\begin{equation}
+    V(r) = \begin{cases}
+        0.9 \, V_{\max} & \text{if } r \leq R_{\max} \\[6pt]
+        V_{\max} \left(\dfrac{R_{\max}}{r}\right)^{0.5} & \text{if } r > R_{\max}
+    \end{cases}
+    \label{eq:holland}
+\end{equation}
+
+where:
+\begin{itemize}
+    \item $V_{\max}$ is the maximum sustained wind speed (knots) from the advisory or best track
+    \item $R_{\max}$ is the radius of maximum winds (nautical miles)
+    \item $r$ is the great-circle distance from the storm centre to the point of interest
+\end{itemize}
+
+The exponent $B = 0.5$ is a simplification of the full Holland $B$ parameter. In the original Holland (1980) model:
+\[
+    V(r) = \sqrt{\frac{B}{\rho_a e} \left(\frac{R_{\max}}{r}\right)^B (\Delta p) \, e^{-(R_{\max}/r)^B} + \left(\frac{rf}{2}\right)^2} - \frac{rf}{2}
+\]
+Our simplified version omits the pressure-dependent terms and Coriolis correction, using a fixed decay exponent.
+
+\subsection{Radius of Maximum Winds}
+
+$R_{\max}$ is estimated empirically from maximum wind speed:
+\begin{equation}
+    R_{\max} = \max\!\left(15, \; 60 - 0.3 \, V_{\max}\right) \quad \text{[nautical miles]}
+    \label{eq:rmax}
+\end{equation}
+
+This approximation reflects the observed inverse relationship between storm intensity and eye size: stronger storms tend to have smaller eyes. The lower bound of 15~nm prevents unrealistically small radii for extremely intense storms.
+
+\textbf{Typical values:}
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Category & $V_{\max}$ (kt) & $R_{\max}$ (nm) \\
+\midrule
+Tropical Storm & 50 & 45 \\
+Category 1 & 75 & 37 \\
+Category 3 & 110 & 27 \\
+Category 5 & 150 & 15 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Distance Calculation}
+
+The distance from the storm centre to a buoy is computed using a flat-Earth approximation with latitude correction:
+\begin{equation}
+    r = 60 \sqrt{(\Delta\phi)^2 + (\Delta\lambda \cos\phi_b)^2} \quad \text{[nautical miles]}
+    \label{eq:dist}
+\end{equation}
+where $\Delta\phi = \phi_b - \phi_s$ and $\Delta\lambda = \lambda_b - \lambda_s$ are differences in latitude and longitude (degrees), and $\phi_b$ is the buoy latitude. The factor of 60 converts degrees to nautical miles.
+
+\subsection{Gust Factor}
+
+Wind gusts are estimated using a fixed gust factor:
+\begin{equation}
+    V_{\text{gust}} = 1.3 \, V(r)
+    \label{eq:gust}
+\end{equation}
+
+This is consistent with typical 3-second gust to 1-minute sustained wind ratios observed in tropical cyclones over open water (Krayer \& Marshall, 1992; Harper et al., 2010).
+
+\subsection{Cutoff and Domain}
+
+Wind speeds below 8~kt and distances beyond 500~nm are excluded from the computation. Below 8~kt, the hurricane wind signal is indistinguishable from the background synoptic wind field.
+
+% ============================================================
+\section{Parametric Wave Model}
+\label{sec:wave_model}
+% ============================================================
+
+\subsection{Significant Wave Height}
+
+Significant wave height ($H_s$) at distance $r$ from the storm centre is estimated using an empirical power-law relationship based on Young (2003):
+
+\begin{equation}
+    H_s = 0.02 \, V(r)^{1.5} \cdot F_{\text{fetch}}
+    \label{eq:hs}
+\end{equation}
+
+where $V(r)$ is the local wind speed (kt) from Equation~\ref{eq:holland}, and $F_{\text{fetch}}$ is a fetch-limitation factor:
+\begin{equation}
+    F_{\text{fetch}} = \min\!\left(1, \; \frac{300}{\max(r, 30)}\right)
+    \label{eq:fetch}
+\end{equation}
+
+The fetch factor accounts for reduced wave development at large distances from the storm centre, where winds have had less fetch/duration to generate waves. Inside $r = 300$~nm, waves are assumed fully developed for the local wind; beyond that, they are fetch-limited.
+
+\subsection{Peak Wave Period}
+
+The peak spectral wave period is estimated as:
+\begin{equation}
+    T_p = 3.5 + 0.077 \, V(r) \quad \text{[seconds]}
+    \label{eq:tp}
+\end{equation}
+
+This linear approximation captures the observed increase in dominant wave period with increasing wind speed in tropical cyclones.
+
+\subsection{Model Limitations}
+
+\begin{itemize}
+    \item The model is azimuthally symmetric --- it does not account for asymmetry due to storm motion, environmental shear, or land interaction.
+    \item No swell propagation is modelled; only locally-generated wind sea.
+    \item Shallow-water effects (shoaling, refraction, depth-limited breaking) are not included.
+    \item The model does not account for the wave field's lag relative to moving winds.
+    \item Hurricane-generated swell can propagate hundreds of km ahead of the storm; this is not captured.
+\end{itemize}
+
+% ============================================================
+\section{Forecast Wind/Wave at Buoy Locations}
+\label{sec:forecast}
+% ============================================================
+
+The same parametric model (Equations~\ref{eq:holland}--\ref{eq:tp}) is applied to the NHC advisory forecast track to estimate future wind and wave conditions at each buoy location.
+
+For each advisory forecast point at forecast hour $\tau$:
+\begin{enumerate}
+    \item Compute the forecast time: $t_{\text{fcst}} = t_{\text{advisory}} + \tau$
+    \item Compute distance $r$ from the forecast storm position to the buoy
+    \item Apply the Holland wind profile using the forecast $V_{\max}$
+    \item Compute $H_s$ and $T_p$ from the local forecast wind
+\end{enumerate}
+
+The forecast is displayed as dashed lines on the time series charts, extending beyond the current simulation time. This allows the user to see what the advisory predicts will happen at each buoy.
+
+% ============================================================
+\section{Cone of Uncertainty}
+\label{sec:cone}
+% ============================================================
+
+The forecast cone of uncertainty is constructed using the NHC average track forecast errors for the relevant season. At each forecast hour, a cone radius (nautical miles) defines the region within which the storm centre is expected to track.
+
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+Forecast hour & 12h & 24h & 36h & 48h & 72h & 120h \\
+\midrule
+Typical cone radius (nm) & 35 & 55 & 70 & 90 & 125 & 200 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The cone is rendered by computing perpendicular offsets from the forecast track direction at each forecast point, then forming a polygon.
+
+% ============================================================
+\section{NDBC Real Observations}
+\label{sec:ndbc}
+% ============================================================
+
+\subsection{Data Source}
+
+Real observations are fetched on-demand from the NOAA National Data Buoy Center (NDBC) historical standard meteorological archives:
+
+\begin{center}
+\texttt{https://www.ndbc.noaa.gov/view\_text\_file.php?filename=\\<station>h<year>.txt.gz\&dir=data/historical/stdmet/}
+\end{center}
+
+A CORS proxy (\texttt{api.allorigins.win}) is used to bypass browser cross-origin restrictions.
+
+\subsection{Data Format and Unit Conversion}
+
+NDBC standard meteorological data is provided at 10-minute intervals with the following key fields:
+
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+Field & NDBC units & Converted to & Conversion \\
+\midrule
+WSPD & m/s & knots & $\times \, 1.94384$ \\
+GST  & m/s & knots & $\times \, 1.94384$ \\
+WVHT & metres & metres & (no conversion) \\
+DPD  & seconds & seconds & (no conversion) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Missing values (coded as 99.0 or 99.00) are excluded.
+
+\subsection{Display}
+
+NDBC observations are plotted as small white dots on the time series charts. Only observations up to the current simulation time are displayed, consistent with the ``living the forecast'' paradigm. The dots are downsampled for performance when the dataset exceeds 500 points in the storm period.
+
+% ============================================================
+\section{Storm Database}
+\label{sec:storms}
+% ============================================================
+
+The simulator includes 45+ Gulf of America hurricanes spanning 1950--2024. Each storm contains:
+
+\begin{itemize}
+    \item \textbf{Observed positions}: 6-hourly best track fixes (latitude, longitude, maximum wind, minimum pressure), sourced from HURDAT2 or NHC post-season best track analyses.
+    \item \textbf{Advisory forecasts} (2004+ storms only): Representative NHC advisory snapshots with forecast track points and cone radii.
+    \item \textbf{Buoy data}: Auto-generated from the parametric model at 12 standard Gulf NDBC buoy locations.
+\end{itemize}
+
+\subsection{Standard Buoy Stations}
+
+\begin{center}
+\begin{tabular}{llcc}
+\toprule
+Station ID & Name & Latitude & Longitude \\
+\midrule
+42001 & Mid Gulf & 25.89\textdegree N & 89.66\textdegree W \\
+42002 & W Gulf & 25.79\textdegree N & 93.67\textdegree W \\
+42003 & E Gulf & 26.01\textdegree N & 85.61\textdegree W \\
+42019 & Freeport TX & 27.91\textdegree N & 95.35\textdegree W \\
+42020 & Corpus Christi & 26.97\textdegree N & 96.70\textdegree W \\
+42036 & W Tampa & 28.50\textdegree N & 84.52\textdegree W \\
+42039 & Pensacola & 28.79\textdegree N & 86.01\textdegree W \\
+42040 & Luke Island & 29.21\textdegree N & 88.21\textdegree W \\
+KYWF1 & Key West & 24.39\textdegree N & 81.81\textdegree W \\
+41009 & Canaveral & 28.52\textdegree N & 80.17\textdegree W \\
+41114 & Fort Pierce & 27.55\textdegree N & 80.22\textdegree W \\
+42098 & SW FL Shelf & 26.06\textdegree N & 83.98\textdegree W \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% ============================================================
+\section{References}
+% ============================================================
+
+\begin{itemize}
+    \item Holland, G.J. (1980). An Analytic Model of the Wind and Pressure Profiles in Hurricanes. \emph{Monthly Weather Review}, 108, 1212--1218.
+    \item Young, I.R. (2003). A review of the sea state generated by hurricanes. \emph{Marine Structures}, 16, 201--218.
+    \item Krayer, W.R. \& Marshall, R.D. (1992). Gust factors applied to hurricane winds. \emph{Bulletin of the American Meteorological Society}, 73, 613--617.
+    \item Harper, B.A., Kepert, J.D. \& Ginger, J.D. (2010). Guidelines for converting between various wind averaging periods in tropical cyclone conditions. \emph{WMO/TD-No. 1555}.
+    \item Knaff, J.A. \& Zehr, R.M. (2007). Reexamination of Tropical Cyclone Wind--Pressure Relationships. \emph{Weather and Forecasting}, 22, 71--88.
+\end{itemize}
+
+\end{document}
