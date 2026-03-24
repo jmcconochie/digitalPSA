@@ -1261,9 +1261,17 @@ function getNDBCForChart(){
   const key=selectedBuoyId+'_'+currentStorm.year;
   const raw=ndbcCache[key];
   if(!raw){console.log('NDBC: no cache for',key,'keys:',Object.keys(ndbcCache));return null;}
+  // Filter to storm period first, then downsample for chart
   const filtered=raw.filter(d=>d.time>=simStartUTC&&d.time<=simEndUTC);
-  console.log('NDBC chart:',filtered.length,'pts of',raw.length,'for',key,'simRange:',simStartUTC?.toISOString(),'to',simEndUTC?.toISOString());
-  return filtered.length>0?filtered:null;
+  console.log('NDBC chart:',filtered.length,'of',raw.length,'for',key);
+  if(filtered.length===0) return null;
+  // Downsample to ~500 points max (for performance), but keep hourly resolution minimum
+  if(filtered.length<=600) return filtered;
+  const step=Math.max(1,Math.floor(filtered.length/500));
+  const ds=[];
+  for(let i=0;i<filtered.length;i+=step) ds.push(filtered[i]);
+  console.log('NDBC downsampled to',ds.length);
+  return ds;
 }
 
 // ================================================================
@@ -1462,12 +1470,11 @@ function drawChart(canvasId,fields,colors,fcstColors,unit,fcst,ndbc,ndbcFields){
   // ---- NDBC ACTUAL OBS AS DOTS ----
   if(ndbc&&ndbcFields&&ndbc.length>0){
     const dotColors=['#ffffff','#ff9999']; // white for wind, pink for gust
-    const skip=Math.max(1,Math.floor(ndbc.length/500));
     let dotCount=0;
     for(let nfi=0;nfi<ndbcFields.length;nfi++){
       const nf=ndbcFields[nfi];
       const dc=dotColors[nfi%dotColors.length];
-      for(let i=0;i<ndbc.length;i+=skip){
+      for(let i=0;i<ndbc.length;i++){
         const d=ndbc[i];
         const t=d.time.getTime();
         if(t>simT) continue; // Only show up to sim time (don't break - data may not be sorted)
