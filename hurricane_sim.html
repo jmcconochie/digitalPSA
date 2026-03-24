@@ -1230,27 +1230,29 @@ async function fetchNDBCForBuoy(stationId,year){
 function parseNDBCText(text){
   const lines=text.split('\n');
   const data=[];
-  // Skip header lines starting with #
   for(const line of lines){
     if(line.startsWith('#')||line.trim().length===0) continue;
     const p=line.trim().split(/\s+/);
     if(p.length<10) continue;
     const yy=+p[0], mm=+p[1], dd=+p[2], hh=+p[3], mn=+p[4];
     const wspd=+p[6], gst=+p[7], wvht=+p[8], dpd=+p[9];
-    // Skip if all key fields are missing
-    if(wspd>=99&&wvht>=99) continue;
+    // Keep row if it has valid wind OR valid waves
+    const hasWind=wspd<99;
+    const hasWave=wvht<99;
+    if(!hasWind&&!hasWave) continue;
     const time=new Date(Date.UTC(yy,mm-1,dd,hh,mn));
     if(isNaN(time.getTime())) continue;
-    const wspd_kt=wspd<99?+(wspd*1.94384).toFixed(1):null;
-    const wvht_m=wvht<99?+wvht:null;
+    const wspd_kt=hasWind?+(wspd*1.94384).toFixed(1):null;
+    const gust_kt=gst<99?+(gst*1.94384).toFixed(1):null;
+    const wvht_m=hasWave?+wvht:null;
     data.push({
       time,
-      wspd_8min:wspd_kt!=null?+wspd_kt:null,                           // raw NDBC 8-min avg (kt)
+      wspd_8min:wspd_kt,                                                // raw NDBC 8-min avg (kt)
       wspd:wspd_kt!=null?Math.round(wspd_kt*NDBC_8MIN_TO_1MIN):null,   // 1-min equivalent (kt)
-      gust:gst<99?+(gst*1.94384).toFixed(1):null,                      // 5-8s gust (kt)
+      gust:gust_kt!=null?Math.round(+gust_kt):null,                    // 5-8s gust (kt) as integer
       wvht:wvht_m,                                                      // Hs (m)
       wvht_ft:wvht_m!=null?+(wvht_m*3.281).toFixed(1):null,            // Hs (ft)
-      dpd:dpd<99?+dpd:null,
+      dpd:hasWave&&dpd<99?+dpd:null,
     });
   }
   return data;
@@ -1495,14 +1497,14 @@ function drawChart(canvasId,fields,colors,fcstColors,unit,fcst,ndbc,ndbcFields){
       }
     }
     ctx.globalAlpha=1;
-    if(dotCount>0){
-      ctx.fillStyle='#FBCE07';ctx.font='bold 10px monospace';ctx.textAlign='right';
-      ctx.fillText('NDBC obs (1-min eq.): '+dotCount+' pts',pad.l+pw-2,pad.t+10);
-    }
+    ctx.fillStyle='#FBCE07';ctx.font='bold 10px monospace';ctx.textAlign='right';
+    ctx.fillText('NDBC: '+dotCount+' dots ('+ndbc.length+' records)',pad.l+pw-2,pad.t+10);
   } else if(ndbc===null&&selectedBuoyId){
-    // No NDBC data available
     ctx.fillStyle='#666';ctx.font='9px monospace';ctx.textAlign='right';
     ctx.fillText('No NDBC obs loaded',pad.l+pw,pad.t+10);
+  } else if(ndbc&&ndbc.length>0){
+    ctx.fillStyle='#f66';ctx.font='9px monospace';ctx.textAlign='right';
+    ctx.fillText('NDBC: 0 dots from '+ndbc.length+' records (all null/future?)',pad.l+pw,pad.t+10);
   }
 }
 
