@@ -909,8 +909,16 @@ function drawPast(time){
 
 function drawForecast(adv){
   layersForecast.clearLayers();
-  if(!adv) return;
-  const pts=adv.fc;
+  if(!adv||!currentStorm) return;
+  // Snap fc[0] to actual best track position at advisory issue time
+  let pts=adv.fc;
+  const advTime=parseTime(adv.t);
+  const obsPos=interpObs(currentStorm.obs,advTime);
+  if(obsPos&&pts.length>0&&pts[0][0]===0){
+    pts=pts.map(p=>[...p]); // copy to avoid mutating original
+    pts[0][1]=obsPos.lat;
+    pts[0][2]=obsPos.lon;
+  }
   // Forecast center line
   L.polyline(pts.map(p=>[p[1],p[2]]),{color:'orange',weight:2.5,dashArray:'10,7',opacity:0.9}).addTo(layersForecast);
   // Cone: draw circles at each forecast point (like NHC's actual cone method)
