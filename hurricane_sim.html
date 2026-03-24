@@ -898,7 +898,7 @@ function drawPast(time){
   const pts=currentStorm.obs.filter(o=>parseTime(o[0]).getTime()<=t);
   for(let i=0;i<pts.length-1;i++){
     const cat=getCat(pts[i][3]);
-    L.polyline([[pts[i][1],pts[i][2]],[pts[i+1][1],pts[i+1][2]]],{color:cat.col,weight:2.5,opacity:0.5}).addTo(layersPast);
+    L.polyline([[pts[i][1],pts[i][2]],[pts[i+1][1],pts[i+1][2]]],{color:cat.col,weight:1.5,opacity:0.35}).addTo(layersPast);
   }
   for(const p of pts){
     const cat=getCat(p[3]);
@@ -907,36 +907,67 @@ function drawPast(time){
   }
 }
 
-function drawForecast(adv){
+function getRecentAdvisories(time,count){
+  if(!currentStorm) return [];
+  const t=time.getTime();
+  const valid=currentStorm.adv.filter(a=>parseTime(a.t).getTime()<=t);
+  return valid.slice(-count);
+}
+
+function drawForecasts(time){
   layersForecast.clearLayers();
-  if(!adv||!currentStorm) return;
-  // Snap fc[0] to actual best track position at advisory issue time
-  let pts=adv.fc;
-  const advTime=parseTime(adv.t);
-  const obsPos=interpObs(currentStorm.obs,advTime);
-  if(obsPos&&pts.length>0&&pts[0][0]===0){
-    pts=pts.map(p=>[...p]); // copy to avoid mutating original
-    pts[0][1]=obsPos.lat;
-    pts[0][2]=obsPos.lon;
-  }
-  // Forecast center line
-  L.polyline(pts.map(p=>[p[1],p[2]]),{color:'orange',weight:2.5,dashArray:'10,7',opacity:0.9}).addTo(layersForecast);
-  // Cone: draw circles at each forecast point (like NHC's actual cone method)
-  for(const p of pts){
-    const r=p[4]; // cone radius in nm
-    if(r>0){
-      L.circle([p[1],p[2]],{
-        radius:r*1852, // nm to meters
-        color:'orange',weight:1,dashArray:'5,5',
-        fillColor:'orange',fillOpacity:0.08,
-      }).addTo(layersForecast);
+  if(!currentStorm) return;
+  const advs=getRecentAdvisories(time,3);
+  if(!advs.length) return;
+
+  // Draw oldest to newest so latest is on top
+  const styles=[
+    {color:'#888888',weight:1.5,opacity:0.35,dash:'6,6',cone:false},  // oldest
+    {color:'#ddaa44',weight:2,opacity:0.55,dash:'6,5',cone:false},    // middle
+    {color:'#ff8800',weight:3,opacity:1.0,dash:'',cone:true},         // latest
+  ];
+
+  for(let ai=0;ai<advs.length;ai++){
+    const adv=advs[ai];
+    const pts=adv.fc;
+    // Style: map index so latest always gets the brightest style
+    const si=styles.length-(advs.length-ai);
+    const s=styles[Math.max(0,si)];
+
+    // Forecast center line
+    const lineOpts={color:s.color,weight:s.weight,opacity:s.opacity};
+    if(s.dash) lineOpts.dashArray=s.dash;
+    L.polyline(pts.map(p=>[p[1],p[2]]),lineOpts).addTo(layersForecast);
+
+    // Cone circles (latest advisory only)
+    if(s.cone){
+      for(const p of pts){
+        if(p[4]>0){
+          L.circle([p[1],p[2]],{
+            radius:p[4]*1852,color:'orange',weight:1,dashArray:'5,5',
+            fillColor:'orange',fillOpacity:0.08,
+          }).addTo(layersForecast);
+        }
+      }
     }
-  }
-  // Forecast position markers
-  for(const p of pts){
-    const cat=getCat(p[3]);
-    L.circleMarker([p[1],p[2]],{radius:p[0]===0?6:5,color:cat.col,fillColor:cat.col,fillOpacity:p[0]===0?1:0.6,weight:p[0]===0?2:1})
-      .bindTooltip(`+${p[0]}h: ${p[3]}kt (${cat.n})`,{className:''}).addTo(layersForecast);
+
+    // Forecast position markers
+    for(const p of pts){
+      const cat=getCat(p[3]);
+      const r=s.cone?(p[0]===0?6:5):3;
+      const fo=s.cone?(p[0]===0?1:0.6):0.4;
+      L.circleMarker([p[1],p[2]],{radius:r,color:cat.col,fillColor:cat.col,fillOpacity:fo,weight:1,opacity:s.opacity})
+        .bindTooltip(`Adv #${adv.n} +${p[0]}h: ${p[3]}kt`,{className:''}).addTo(layersForecast);
+    }
+
+    // Label advisory number at start of track
+    const startPt=pts[0];
+    L.marker([startPt[1],startPt[2]],{
+      icon:L.divIcon({
+        html:`<div style="color:${s.color};font-size:${s.cone?'12px':'10px'};font-weight:bold;text-shadow:1px 1px 2px #000;white-space:nowrap">#${adv.n}</div>`,
+        iconSize:[30,15],iconAnchor:[-5,8],className:'',
+      }),opacity:s.opacity,
+    }).addTo(layersForecast);
   }
 }
 
@@ -1053,7 +1084,7 @@ function update(){
   document.getElementById('time-display').textContent=fmtUTC(simTime);
   drawPast(simTime);
   drawStormMarker(simTime);
-  drawForecast(getLatestAdv(simTime));
+  drawForecasts(simTime);
   drawBuoys(simTime);
   updateSidebar(simTime);
   if(activeTab==='timeseries') drawCharts();
