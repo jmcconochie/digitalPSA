@@ -10,7 +10,7 @@
 
 \hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
 
-\title{Hurricane Forecast Track Simulator\\{\large Technical Documentation}}
+\title{Post-storm Assessment: digitalPSA by Metocean\\{\large Technical Documentation}}
 \author{digitalPSA Project}
 \date{\today}
 
@@ -23,7 +23,13 @@
 \section{Overview}
 % ============================================================
 
-The Hurricane Forecast Track Simulator is a single-page web application that allows users to experience historical Gulf of America hurricanes (1950--2024) in simulated real time. The user sees only what forecasters knew at each moment: the latest NHC advisory forecast track, cone of uncertainty, and NDBC buoy observations up to the simulated time.
+The \textbf{digitalPSA} (Post-Storm Assessment) tool is a web application that allows users to experience historical Gulf of America hurricanes (1950--2024) in simulated real time. The user sees only what forecasters knew at each moment: the latest NHC advisory forecast track, cone of uncertainty, and NDBC buoy observations up to the simulated time.
+
+The tool serves two purposes:
+\begin{enumerate}
+    \item \textbf{Training}: experience the forecast evolution of historical hurricanes as if in real time, understanding how forecast uncertainty narrowed as landfall approached.
+    \item \textbf{Assessment}: compare parametric model estimates against real NDBC observations to identify where simple models succeed and fail, informing decisions about when higher-fidelity modelling is needed.
+\end{enumerate}
 
 Key features:
 \begin{itemize}
@@ -31,10 +37,39 @@ Key features:
     \item Time slider with play/pause and adjustable speed (1x--12x)
     \item NHC forecast track with cone of uncertainty (2004+ storms)
     \item NDBC buoy stations with parametric wind/wave estimates
-    \item Real NDBC observations fetched on-demand and displayed as dots
-    \item Time series charts comparing parametric model, forecast, and real observations
+    \item Real NDBC observations fetched on-demand via local server proxy
+    \item Time series charts comparing parametric model, advisory forecast, and real observations
     \item Running maximum wind/wave tracking at each buoy
 \end{itemize}
+
+\subsection{Architecture}
+
+The application consists of:
+\begin{itemize}
+    \item \texttt{hurricane\_sim.html} --- single-page application (HTML/CSS/JS with Leaflet.js)
+    \item \texttt{server.js} --- Node.js server providing static file serving and NDBC data proxy
+\end{itemize}
+
+The local server proxies requests to NDBC, eliminating browser CORS restrictions that prevent direct access to NDBC historical archives. The server caches responses for 24 hours.
+
+% ============================================================
+\section{Storm Track Data}
+\label{sec:tracks}
+% ============================================================
+
+\subsection{Source}
+
+Storm track positions are sourced from the NHC HURDAT2 (HURricane DATabase 2) best track archive:
+
+\begin{center}
+\texttt{https://www.nhc.noaa.gov/data/hurdat/hurdat2-1851-2024-040425.txt}
+\end{center}
+
+HURDAT2 provides 6-hourly best track fixes (with intermediate fixes at landfall and peak intensity) including latitude, longitude, maximum 1-minute sustained wind (kt), and minimum central pressure (mb).
+
+\subsection{Important Note on Track Accuracy}
+
+Key storms (Katrina 2005, Ike 2008, Ian 2022, Milton 2024) have been verified against HURDAT2. Earlier storms (1950s--1990s) use approximate positions and should be treated as representative rather than exact. Track timing errors directly affect the parametric model output, causing the model peak to shift relative to real observations.
 
 % ============================================================
 \section{Parametric Wind Model}
@@ -55,9 +90,9 @@ The wind field at a point located at distance $r$ (nautical miles) from the stor
 
 where:
 \begin{itemize}
-    \item $V_{\max}$ is the maximum sustained wind speed (knots) from the advisory or best track
+    \item $V_{\max}$ is the maximum 1-minute sustained wind speed (knots) from the best track or advisory
     \item $R_{\max}$ is the radius of maximum winds (nautical miles)
-    \item $r$ is the great-circle distance from the storm centre to the point of interest
+    \item $r$ is the distance from the storm centre to the point of interest
 \end{itemize}
 
 The exponent $B = 0.5$ is a simplification of the full Holland $B$ parameter. In the original Holland (1980) model:
@@ -74,7 +109,7 @@ $R_{\max}$ is estimated empirically from maximum wind speed:
     \label{eq:rmax}
 \end{equation}
 
-This approximation reflects the observed inverse relationship between storm intensity and eye size: stronger storms tend to have smaller eyes. The lower bound of 15~nm prevents unrealistically small radii for extremely intense storms.
+This approximation reflects the observed inverse relationship between storm intensity and eye size. The lower bound of 15~nm prevents unrealistically small radii for extremely intense storms.
 
 \textbf{Typical values:}
 \begin{center}
@@ -107,11 +142,20 @@ Wind gusts are estimated using a fixed gust factor:
     \label{eq:gust}
 \end{equation}
 
-This is consistent with typical 3-second gust to 1-minute sustained wind ratios observed in tropical cyclones over open water (Krayer \& Marshall, 1992; Harper et al., 2010).
+This is consistent with typical 5--8\,s gust to 1-minute sustained wind ratios observed in tropical cyclones over open water (Krayer \& Marshall, 1992; Harper et al., 2010).
 
 \subsection{Cutoff and Domain}
 
 Wind speeds below 8~kt and distances beyond 500~nm are excluded from the computation. Below 8~kt, the hurricane wind signal is indistinguishable from the background synoptic wind field.
+
+\subsection{Known Model Limitations}
+
+\begin{itemize}
+    \item \textbf{Azimuthal symmetry}: the model produces identical winds at the same distance in all directions. Real hurricanes are asymmetric --- the right-front quadrant (relative to motion) typically has the strongest winds. Storms like Ike (2008), with a 230\,nm 34-kt wind radius, are severely underestimated at distance by the symmetric profile.
+    \item \textbf{No background flow}: the model does not add the storm's translational velocity to the wind field.
+    \item \textbf{Fixed $R_{\max}$ relationship}: real $R_{\max}$ varies with storm structure, not just intensity. HURDAT2 provides actual wind radii that could improve this.
+    \item \textbf{No land interaction}: no friction increase, no topographic effects.
+\end{itemize}
 
 % ============================================================
 \section{Parametric Wave Model}
@@ -133,7 +177,7 @@ where $V(r)$ is the local wind speed (kt) from Equation~\ref{eq:holland}, and $F
     \label{eq:fetch}
 \end{equation}
 
-The fetch factor accounts for reduced wave development at large distances from the storm centre, where winds have had less fetch/duration to generate waves. Inside $r = 300$~nm, waves are assumed fully developed for the local wind; beyond that, they are fetch-limited.
+The fetch factor accounts for reduced wave development at large distances from the storm centre.
 
 \subsection{Peak Wave Period}
 
@@ -143,16 +187,13 @@ The peak spectral wave period is estimated as:
     \label{eq:tp}
 \end{equation}
 
-This linear approximation captures the observed increase in dominant wave period with increasing wind speed in tropical cyclones.
-
-\subsection{Model Limitations}
+\subsection{Wave Model Limitations}
 
 \begin{itemize}
-    \item The model is azimuthally symmetric --- it does not account for asymmetry due to storm motion, environmental shear, or land interaction.
-    \item No swell propagation is modelled; only locally-generated wind sea.
-    \item Shallow-water effects (shoaling, refraction, depth-limited breaking) are not included.
-    \item The model does not account for the wave field's lag relative to moving winds.
-    \item Hurricane-generated swell can propagate hundreds of km ahead of the storm; this is not captured.
+    \item No swell propagation --- only locally-generated wind sea is modelled. Hurricane swell can propagate hundreds of km ahead of the storm.
+    \item No shallow-water effects (shoaling, refraction, depth-limited breaking).
+    \item No lag between wind forcing and wave field development.
+    \item Azimuthally symmetric (same issue as wind model).
 \end{itemize}
 
 % ============================================================
@@ -170,14 +211,14 @@ For each advisory forecast point at forecast hour $\tau$:
     \item Compute $H_s$ and $T_p$ from the local forecast wind
 \end{enumerate}
 
-The forecast is displayed as dashed lines on the time series charts, extending beyond the current simulation time. This allows the user to see what the advisory predicts will happen at each buoy.
+The forecast is displayed as \textbf{dashed lines} on the time series charts, extending beyond the current simulation time. This allows the user to anticipate what the advisory predicts will happen at each buoy.
 
 % ============================================================
 \section{Cone of Uncertainty}
 \label{sec:cone}
 % ============================================================
 
-The forecast cone of uncertainty is constructed using the NHC average track forecast errors for the relevant season. At each forecast hour, a cone radius (nautical miles) defines the region within which the storm centre is expected to track.
+The forecast cone of uncertainty is constructed using the NHC average track forecast errors for the relevant season. At each forecast hour, a cone radius (nautical miles) defines the region within which the storm centre is expected to track with approximately 67\% probability.
 
 \begin{center}
 \begin{tabular}{lcccccc}
@@ -189,45 +230,118 @@ Typical cone radius (nm) & 35 & 55 & 70 & 90 & 125 & 200 \\
 \end{tabular}
 \end{center}
 
-The cone is rendered by computing perpendicular offsets from the forecast track direction at each forecast point, then forming a polygon.
+\subsection{Rendering Method}
+
+The cone is rendered as a \textbf{union of circles} centred on each forecast track point, where each circle's radius equals the cone radius for that forecast hour (converted from nautical miles to metres: $r_m = r_{\text{nm}} \times 1852$). This is consistent with how NHC constructs the official cone of uncertainty, and avoids the self-intersecting polygon artefacts that occur with perpendicular-offset methods on curved tracks.
 
 % ============================================================
 \section{NDBC Real Observations}
 \label{sec:ndbc}
 % ============================================================
 
-\subsection{Data Source}
+\subsection{Data Source and Delivery}
 
-Real observations are fetched on-demand from the NOAA National Data Buoy Center (NDBC) historical standard meteorological archives:
+Real observations are fetched from the NOAA National Data Buoy Center (NDBC) historical standard meteorological archives via a local Node.js proxy server:
 
+\begin{center}
+\texttt{http://localhost:3000/ndbc?station=<ID>\&year=<YYYY>}
+\end{center}
+
+The proxy fetches from:
 \begin{center}
 \texttt{https://www.ndbc.noaa.gov/view\_text\_file.php?filename=\\<station>h<year>.txt.gz\&dir=data/historical/stdmet/}
 \end{center}
 
-A CORS proxy (\texttt{api.allorigins.win}) is used to bypass browser cross-origin restrictions.
+This approach avoids browser CORS restrictions and handles the large file sizes (3--5\,MB per station per year) that external CORS proxies cannot reliably deliver.
 
-\subsection{Data Format and Unit Conversion}
+\subsection{Reporting Intervals}
 
-NDBC standard meteorological data is provided at 10-minute intervals with the following key fields:
+NDBC buoy reporting cadence varies by era:
+\begin{itemize}
+    \item \textbf{Post-$\sim$2007}: 10-minute intervals for wind; wave data (WVHT, DPD) reported every $\sim$20 minutes (at \texttt{:10} and \texttt{:40} past the hour).
+    \item \textbf{Pre-$\sim$2007}: Hourly reporting (commonly at \texttt{:50} past the hour), with wind and wave in the same record.
+\end{itemize}
+
+The parser accepts \textbf{all minute values} and retains any record containing valid wind \textbf{or} valid wave data. Missing values (coded as 99.0 / 99.00 / 999) are stored as \texttt{null}.
+
+\subsection{Wind Averaging Period Conversion}
+\label{sec:wind_avg}
+
+A critical consideration when comparing NDBC observations to NHC advisory winds:
 
 \begin{center}
-\begin{tabular}{llll}
+\begin{tabular}{lll}
 \toprule
-Field & NDBC units & Converted to & Conversion \\
+Source & Averaging period & Reference \\
 \midrule
-WSPD & m/s & knots & $\times \, 1.94384$ \\
-GST  & m/s & knots & $\times \, 1.94384$ \\
-WVHT & metres & metres & (no conversion) \\
-DPD  & seconds & seconds & (no conversion) \\
+NHC advisories / best track & 1-minute sustained & Standard for TC winds \\
+NDBC buoys & 8-minute average & NDBC measurement protocol \\
+NDBC C-MAN / land stations & 2-minute average & ASOS standard \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Missing values (coded as 99.0 or 99.00) are excluded.
+The 8-minute average is systematically lower than the 1-minute sustained wind. The WMO-recommended conversion factor (Harper et al., 2010) is applied:
+
+\begin{equation}
+    V_{1\text{min}} = 1.11 \times V_{8\text{min}}
+    \label{eq:wind_conversion}
+\end{equation}
+
+\textbf{All NDBC wind observations displayed in the tool are converted to 1-minute equivalent} using Equation~\ref{eq:wind_conversion}, making them directly comparable to NHC advisory winds and the parametric model output. The raw 8-minute average is also stored internally.
+
+NDBC gust values (5--8\,s peak) require no conversion and are displayed as-is.
+
+\subsection{Unit Conversions}
+
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+Field & NDBC units & Display units & Conversion \\
+\midrule
+WSPD & m/s (8-min avg) & knots (1-min eq.) & $\times\, 1.94384 \times 1.11$ \\
+GST  & m/s (5--8\,s peak) & knots & $\times\, 1.94384$ \\
+WVHT & metres & metres & (none) \\
+DPD  & seconds & seconds & (none) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+All times are in \textbf{UTC}, consistent with both NDBC reporting and NHC advisories.
 
 \subsection{Display}
 
-NDBC observations are plotted as small white dots on the time series charts. Only observations up to the current simulation time are displayed, consistent with the ``living the forecast'' paradigm. The dots are downsampled for performance when the dataset exceeds 500 points in the storm period.
+NDBC observations are plotted as \textbf{white dots} (wind, wave height) and \textbf{pink dots} (gust) on the time series charts. Only observations up to the current simulation time are displayed, consistent with the ``living the forecast'' paradigm.
+
+Data is downsampled to a maximum of $\sim$500 points per chart after filtering to the storm period, to maintain rendering performance.
+
+% ============================================================
+\section{Time Series Charts}
+\label{sec:charts}
+% ============================================================
+
+The Time Series panel shows three charts for a selected buoy:
+
+\begin{enumerate}
+    \item \textbf{Wind Speed (kt)}: 1-minute sustained wind and gust
+    \item \textbf{Significant Wave Height $H_s$ (m)}
+    \item \textbf{Peak Wave Period $T_p$ (s)}
+\end{enumerate}
+
+Each chart overlays three data sources:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Source & Line style & Description \\
+\midrule
+Parametric model & Solid coloured line & Holland model from best track (up to sim time) \\
+Advisory forecast & Dashed coloured line & Holland model from forecast track (future) \\
+NDBC observations & Dots (white/pink) & Real buoy data (up to sim time) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A vertical red line marks the current simulation time. Threshold lines are drawn for Saffir-Simpson wind categories (34\,kt TS, 64\,kt H1, 96\,kt H3) and wave height (2.5\,m, 6\,m).
 
 % ============================================================
 \section{Storm Database}
@@ -237,7 +351,7 @@ NDBC observations are plotted as small white dots on the time series charts. Onl
 The simulator includes 45+ Gulf of America hurricanes spanning 1950--2024. Each storm contains:
 
 \begin{itemize}
-    \item \textbf{Observed positions}: 6-hourly best track fixes (latitude, longitude, maximum wind, minimum pressure), sourced from HURDAT2 or NHC post-season best track analyses.
+    \item \textbf{Observed positions}: 6-hourly best track fixes (latitude, longitude, maximum wind, minimum pressure). Key storms verified against HURDAT2; others approximate.
     \item \textbf{Advisory forecasts} (2004+ storms only): Representative NHC advisory snapshots with forecast track points and cone radii.
     \item \textbf{Buoy data}: Auto-generated from the parametric model at 12 standard Gulf NDBC buoy locations.
 \end{itemize}
@@ -266,6 +380,18 @@ KYWF1 & Key West & 24.39\textdegree N & 81.81\textdegree W \\
 \end{center}
 
 % ============================================================
+\section{Version History}
+% ============================================================
+
+\begin{tabular}{lp{12cm}}
+\toprule
+Date & Changes \\
+\midrule
+2026-03-24 & Initial release. 45+ storms, parametric Holland model, NDBC obs via local proxy, Shell brand styling, cone rendered as union of circles, HURDAT2 tracks for key storms (Ike, Katrina, Milton, Ian). Wind averaging period conversion (8-min to 1-min, $\times 1.11$). \\
+\bottomrule
+\end{tabular}
+
+% ============================================================
 \section{References}
 % ============================================================
 
@@ -275,6 +401,7 @@ KYWF1 & Key West & 24.39\textdegree N & 81.81\textdegree W \\
     \item Krayer, W.R. \& Marshall, R.D. (1992). Gust factors applied to hurricane winds. \emph{Bulletin of the American Meteorological Society}, 73, 613--617.
     \item Harper, B.A., Kepert, J.D. \& Ginger, J.D. (2010). Guidelines for converting between various wind averaging periods in tropical cyclone conditions. \emph{WMO/TD-No. 1555}.
     \item Knaff, J.A. \& Zehr, R.M. (2007). Reexamination of Tropical Cyclone Wind--Pressure Relationships. \emph{Weather and Forecasting}, 22, 71--88.
+    \item Landsea, C.W. \& Franklin, J.L. (2013). Atlantic Hurricane Database Uncertainty and Presentation of a New Database Format. \emph{Monthly Weather Review}, 141, 3576--3592.
 \end{itemize}
 
 \end{document}
