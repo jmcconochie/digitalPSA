@@ -145,15 +145,15 @@ body{font-family:'Shell Font','Futura','Segoe UI',Tahoma,Geneva,Verdana,sans-ser
         <span class="label">Selected Buoy:</span> <span class="value" id="ts-buoy-name">Click a buoy on the map</span>
       </div>
       <div class="ts-chart-wrap">
-        <div class="ts-chart-title">Wind (kt) &mdash; <span style="color:#66ccff">Model</span> / <span style="color:#ff6666">Gust</span> / <span style="color:#88ddff">Fcst</span> dashed / <span style="color:#fff">NDBC</span> dots</div>
+        <div class="ts-chart-title">Wind (kt) &mdash; <span style="color:#66ccff">Param</span> <span style="color:#44ee44">GFS</span> <span style="color:#88ddff">Fcst</span><small>dash</small> <span style="color:#fff">NDBC</span><small>dots</small></div>
         <canvas id="chart-wind" height="150"></canvas>
       </div>
       <div class="ts-chart-wrap">
-        <div class="ts-chart-title">Hs (m) &mdash; <span style="color:#00ff88">Model</span> / <span style="color:#66ffaa">Fcst</span> dashed / <span style="color:#fff">NDBC</span> dots</div>
+        <div class="ts-chart-title">Hs (m) &mdash; <span style="color:#00ff88">Param</span> <span style="color:#44ee44">ERA5-Wave</span> <span style="color:#66ffaa">Fcst</span><small>dash</small> <span style="color:#fff">NDBC</span><small>dots</small></div>
         <canvas id="chart-hs" height="150"></canvas>
       </div>
       <div class="ts-chart-wrap">
-        <div class="ts-chart-title">Tp (s) &mdash; <span style="color:#cc88ff">Model</span> / <span style="color:#dd99ff">Fcst</span> dashed / <span style="color:#fff">NDBC</span> dots</div>
+        <div class="ts-chart-title">Tp (s) &mdash; <span style="color:#cc88ff">Param</span> <span style="color:#44ee44">ERA5-Wave</span> <span style="color:#dd99ff">Fcst</span><small>dash</small> <span style="color:#fff">NDBC</span><small>dots</small></div>
         <canvas id="chart-tp" height="150"></canvas>
       </div>
       <div style="font-size:0.75em;color:#777;margin-top:6px">
@@ -1151,8 +1151,14 @@ function selectBuoy(buoyId){
   document.getElementById('ts-buoy-name').textContent=b?`${b.id} - ${b.name}`:'--';
   drawBuoys(simTime);
   if(activeTab==='timeseries') drawCharts();
-  // Auto-fetch NDBC data
-  if(b&&currentStorm) fetchNDBCForBuoy(b.id,currentStorm.year);
+  // Auto-fetch NDBC data and Open-Meteo forecast
+  if(b&&currentStorm){
+    fetchNDBCForBuoy(b.id,currentStorm.year);
+    const obs=currentStorm.obs;
+    const startD=obs[0][0].split(' ')[0];
+    const endD=obs[obs.length-1][0].split(' ')[0];
+    fetchOpenMeteo(b,startD,endD);
+  }
 }
 
 // ================================================================
@@ -1291,6 +1297,65 @@ function getNDBCForChart(){
 }
 
 // ================================================================
+// OPEN-METEO HISTORICAL FORECAST (GFS/ICON wind + ERA5 waves)
+// ================================================================
+const omCache={};
+let omLoading={};
+
+async function fetchOpenMeteo(buoy,startDate,endDate){
+  const key=buoy.id+'_'+startDate;
+  if(omCache[key]||omLoading[key]) return;
+  omLoading[key]=true;
+  console.log('OpenMeteo: fetching',buoy.id,startDate,'to',endDate);
+  try{
+    // Fetch wind and wave in parallel from two endpoints
+    const [windResp,waveResp]=await Promise.all([
+      fetch(`https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=${buoy.lat}&longitude=${buoy.lon}&start_date=${startDate}&end_date=${endDate}&hourly=wind_speed_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=GMT`),
+      fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=${buoy.lat}&longitude=${buoy.lon}&start_date=${startDate}&end_date=${endDate}&hourly=wave_height,wave_period&timezone=GMT`),
+    ]);
+    const windData=windResp.ok?await windResp.json():null;
+    const waveData=waveResp.ok?await waveResp.json():null;
+    const result=[];
+    const times=(windData?.hourly?.time)||[];
+    const winds=(windData?.hourly?.wind_speed_10m)||[];
+    const gusts=(windData?.hourly?.wind_gusts_10m)||[];
+    const waveTimes=(waveData?.hourly?.time)||[];
+    const waveHs=(waveData?.hourly?.wave_height)||[];
+    const waveTp=(waveData?.hourly?.wave_period)||[];
+    // Build wave lookup by time
+    const waveLookup={};
+    for(let i=0;i<waveTimes.length;i++){
+      waveLookup[waveTimes[i]]={hs:waveHs[i],tp:waveTp[i]};
+    }
+    for(let i=0;i<times.length;i++){
+      const t=new Date(times[i]+'Z');
+      const wv=waveLookup[times[i]]||{};
+      result.push({
+        time:t,
+        wspd:winds[i]!=null?Math.round(winds[i]):null,  // already in kt (1-min equiv from GFS 10m)
+        gust:gusts[i]!=null?Math.round(gusts[i]):null,
+        wvht:wv.hs!=null?+wv.hs:null,
+        dpd:wv.tp!=null?+wv.tp:null,
+      });
+    }
+    omCache[key]=result;
+    console.log('OpenMeteo: got',result.length,'records for',buoy.id);
+    if(activeTab==='timeseries') drawCharts();
+  }catch(e){console.log('OpenMeteo error:',e.message);}
+  omLoading[key]=false;
+}
+
+function getOpenMeteoForChart(){
+  if(!currentStorm||!selectedBuoyId) return null;
+  const buoy=currentStorm.buoys.find(b=>b.id===selectedBuoyId);
+  if(!buoy) return null;
+  const obs=currentStorm.obs;
+  const start=obs[0][0].split(' ')[0];
+  const key=buoy.id+'_'+start;
+  return omCache[key]||null;
+}
+
+// ================================================================
 // CANVAS CHART DRAWING
 // ================================================================
 // Cache forecast for current advisory+buoy
@@ -1312,12 +1377,13 @@ function getForecastForBuoy(){
 function drawCharts(){
   const fcst=getForecastForBuoy();
   const ndbc=getNDBCForChart();
-  drawChart('chart-wind',['wind','gust'],['#66ccff','#ff6666'],['#88ddff','#ffaaaa'],'kt',fcst,ndbc,['wspd','gust']);
-  drawChart('chart-hs',['hs'],['#00ff88'],['#66ffaa'],'m',fcst,ndbc,['wvht']);
-  drawChart('chart-tp',['tp'],['#cc88ff'],['#dd99ff'],'s',fcst,ndbc,['dpd']);
+  const om=getOpenMeteoForChart();
+  drawChart('chart-wind',['wind','gust'],['#66ccff','#ff6666'],['#88ddff','#ffaaaa'],'kt',fcst,ndbc,['wspd','gust'],om,['wspd','gust'],['#44ee44','#aaff66']);
+  drawChart('chart-hs',['hs'],['#00ff88'],['#66ffaa'],'m',fcst,ndbc,['wvht'],om,['wvht'],['#44ee44']);
+  drawChart('chart-tp',['tp'],['#cc88ff'],['#dd99ff'],'s',fcst,ndbc,['dpd'],om,['dpd'],['#44ee44']);
 }
 
-function drawChart(canvasId,fields,colors,fcstColors,unit,fcst,ndbc,ndbcFields){
+function drawChart(canvasId,fields,colors,fcstColors,unit,fcst,ndbc,ndbcFields,om,omFields,omColors){
   const canvas=document.getElementById(canvasId);
   if(!canvas) return;
   const ctx=canvas.getContext('2d');
@@ -1365,6 +1431,7 @@ function drawChart(canvasId,fields,colors,fcstColors,unit,fcst,ndbc,ndbcFields){
     }
   }
   if(fcst){for(const fp of fcst){for(const f of fields){const v=fp[f]||0;if(v>yMax)yMax=v;}}}
+  if(om&&omFields){for(const d of om){if(d.time.getTime()>simT)break;for(const f of omFields){const v=d[f];if(v!=null&&v>yMax)yMax=v;}}}
   if(ndbc&&ndbcFields){
     for(const d of ndbc){
       if(d.time.getTime()>simT) break; // only count obs up to simTime for y-axis
@@ -1429,6 +1496,30 @@ function drawChart(canvasId,fields,colors,fcstColors,unit,fcst,ndbc,ndbcFields){
       }
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+  }
+
+  // ---- OPEN-METEO MODEL FORECAST LINE (solid green, up to simTime) ----
+  if(om&&omFields&&om.length>0){
+    for(let fi=0;fi<omFields.length;fi++){
+      const f=omFields[fi];
+      const col=omColors[fi%omColors.length];
+      ctx.strokeStyle=col;
+      ctx.lineWidth=2;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      let started=false;
+      for(const d of om){
+        const t=d.time.getTime();
+        if(t>simT) break;
+        const v=d[f];
+        if(v==null||v===0) continue;
+        const x=pad.l+(t-tMin)/tRange*pw;
+        const y=pad.t+ph-v/yMax*ph;
+        if(!started){ctx.moveTo(x,y);started=true;}
+        else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
     }
   }
 
