@@ -1148,13 +1148,21 @@ const ndbcCache={};
 let ndbcLoading={};
 
 // Pre-populated NDBC real observations for key storms
-// Format: [{time:Date, wspd, gust, wvht, dpd}, ...]
-// Data source: NDBC historical stdmet archives
+// Input: [datetime, wspd_kt_8min, gust_kt, wvht_m, dpd_s]
+// NDBC buoy winds are 8-min averages. NHC winds are 1-min sustained.
+// WMO conversion (Harper et al 2010): V_1min = 1.11 * V_8min
+const NDBC_8MIN_TO_1MIN = 1.11;
+
 function preloadNDBC(stationId,year,rows){
   const key=stationId+'_'+year;
   ndbcCache[key]=rows.map(r=>({
     time:new Date(r[0].replace(' ','T')+':00Z'),
-    wspd:r[1],gust:r[2],wvht:r[3],dpd:r[4]
+    wspd_8min:r[1],                                      // raw NDBC 8-min avg (kt)
+    wspd:r[1]!=null?Math.round(r[1]*NDBC_8MIN_TO_1MIN):null,  // converted to 1-min sustained (kt)
+    gust:r[2],                                            // 5-8s peak gust (kt)
+    wvht:r[3],                                            // Hs (m)
+    wvht_ft:r[3]!=null?+(r[3]*3.281).toFixed(1):null,    // Hs (ft)
+    dpd:r[4],                                             // Tp (s)
   }));
 }
 
@@ -1188,11 +1196,10 @@ async function fetchNDBCForBuoy(stationId,year){
   const b0=currentStorm?.buoys.find(x=>x.id===stationId);
   nameEl.textContent=(b0?`${b0.id} - ${b0.name}`:'--')+' (loading NDBC...)';
 
-  const baseUrl=`https://www.ndbc.noaa.gov/view_text_file.php?filename=${stationId}h${year}.txt.gz&dir=data/historical/stdmet/`;
-  // allorigins first (known working), then corsproxy as fallback
+  // Local server proxy (no CORS issues), with external fallbacks
   const urls=[
-    `https://api.allorigins.win/raw?url=${encodeURIComponent(baseUrl)}`,
-    `https://corsproxy.io/?${encodeURIComponent(baseUrl)}`,
+    `/ndbc?station=${stationId}&year=${year}`,
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(`https://www.ndbc.noaa.gov/view_text_file.php?filename=${stationId}h${year}.txt.gz&dir=data/historical/stdmet/`)}`,
   ];
 
   for(const proxyUrl of urls){
@@ -1234,11 +1241,15 @@ function parseNDBCText(text){
     if(wspd>=99&&wvht>=99) continue;
     const time=new Date(Date.UTC(yy,mm-1,dd,hh,mn));
     if(isNaN(time.getTime())) continue;
+    const wspd_kt=wspd<99?+(wspd*1.94384).toFixed(1):null;
+    const wvht_m=wvht<99?+wvht:null;
     data.push({
       time,
-      wspd:wspd<99?+(wspd*1.94384).toFixed(1):null,  // m/s to kt
-      gust:gst<99?+(gst*1.94384).toFixed(1):null,
-      wvht:wvht<99?+wvht:null,
+      wspd_8min:wspd_kt!=null?+wspd_kt:null,                           // raw NDBC 8-min avg (kt)
+      wspd:wspd_kt!=null?Math.round(wspd_kt*NDBC_8MIN_TO_1MIN):null,   // 1-min equivalent (kt)
+      gust:gst<99?+(gst*1.94384).toFixed(1):null,                      // 5-8s gust (kt)
+      wvht:wvht_m,                                                      // Hs (m)
+      wvht_ft:wvht_m!=null?+(wvht_m*3.281).toFixed(1):null,            // Hs (ft)
       dpd:dpd<99?+dpd:null,
     });
   }
@@ -1249,9 +1260,10 @@ function getNDBCForChart(){
   if(!currentStorm||!selectedBuoyId) return null;
   const key=selectedBuoyId+'_'+currentStorm.year;
   const raw=ndbcCache[key];
-  if(!raw) return null;
-  // Filter to storm period (simStart to simEnd)
-  return raw.filter(d=>d.time>=simStartUTC&&d.time<=simEndUTC);
+  if(!raw){console.log('NDBC: no cache for',key,'keys:',Object.keys(ndbcCache));return null;}
+  const filtered=raw.filter(d=>d.time>=simStartUTC&&d.time<=simEndUTC);
+  console.log('NDBC chart:',filtered.length,'pts of',raw.length,'for',key,'simRange:',simStartUTC?.toISOString(),'to',simEndUTC?.toISOString());
+  return filtered.length>0?filtered:null;
 }
 
 // ================================================================
@@ -1449,32 +1461,41 @@ function drawChart(canvasId,fields,colors,fcstColors,unit,fcst,ndbc,ndbcFields){
 
   // ---- NDBC ACTUAL OBS AS DOTS ----
   if(ndbc&&ndbcFields&&ndbc.length>0){
-    const dotColors=['#ffffff','#ff9999']; // white for primary, pink for gust
-    // Downsample: plot every ~30 min (skip every 2 for 10-min data)
+    const dotColors=['#ffffff','#ff9999']; // white for wind, pink for gust
     const skip=Math.max(1,Math.floor(ndbc.length/500));
+    let dotCount=0;
     for(let nfi=0;nfi<ndbcFields.length;nfi++){
       const nf=ndbcFields[nfi];
       const dc=dotColors[nfi%dotColors.length];
       for(let i=0;i<ndbc.length;i+=skip){
         const d=ndbc[i];
         const t=d.time.getTime();
-        if(t>simT) break; // Only show up to sim time
+        if(t>simT) continue; // Only show up to sim time (don't break - data may not be sorted)
         const v=d[nf];
-        if(v==null) continue;
+        if(v==null||v===0) continue;
         const x=pad.l+(t-tMin)/tRange*pw;
         const y=pad.t+ph-v/yMax*ph;
-        if(x<pad.l||x>pad.l+pw) continue;
+        if(x<pad.l-2||x>pad.l+pw+2||y<pad.t-2||y>pad.t+ph+2) continue;
         ctx.fillStyle=dc;
-        ctx.globalAlpha=0.7;
+        ctx.globalAlpha=0.85;
         ctx.beginPath();
-        ctx.arc(x,y,1.8,0,Math.PI*2);
+        ctx.arc(x,y,3,0,Math.PI*2);
         ctx.fill();
+        // Small outline for visibility
+        ctx.strokeStyle='rgba(0,0,0,0.5)';ctx.lineWidth=0.5;
+        ctx.stroke();
+        dotCount++;
       }
     }
     ctx.globalAlpha=1;
-    // Label
-    ctx.fillStyle='#fff';ctx.font='9px monospace';ctx.textAlign='right';
-    ctx.fillText('dots=NDBC obs',pad.l+pw,pad.t+10);
+    if(dotCount>0){
+      ctx.fillStyle='#FBCE07';ctx.font='bold 10px monospace';ctx.textAlign='right';
+      ctx.fillText('NDBC obs (1-min eq.): '+dotCount+' pts',pad.l+pw-2,pad.t+10);
+    }
+  } else if(ndbc===null&&selectedBuoyId){
+    // No NDBC data available
+    ctx.fillStyle='#666';ctx.font='9px monospace';ctx.textAlign='right';
+    ctx.fillText('No NDBC obs loaded',pad.l+pw,pad.t+10);
   }
 }
 
