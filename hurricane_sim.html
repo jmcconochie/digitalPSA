@@ -7,62 +7,63 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
+/* Shell Brand Colors: Yellow #FBCE07, Red #DD1D21, Dark #333, Charcoal #2B2B2B */
 *{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:#1a1a2e;color:#eee}
-#header{background:linear-gradient(135deg,#16213e,#0f3460);padding:8px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #e94560;z-index:1000;position:relative;flex-wrap:wrap;gap:8px}
-#header h1{font-size:1.2em;color:#e94560}
-#header .subtitle{font-size:0.8em;color:#aaa}
-#storm-select{background:#0f3460;color:#eee;border:1px solid #e94560;padding:5px 10px;border-radius:5px;font-size:0.9em;max-width:320px;cursor:pointer}
-#storm-select optgroup{background:#16213e;color:#e94560;font-weight:bold}
-#storm-select option{background:#0f3460;color:#eee}
+body{font-family:'Shell Font','Futura','Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:#2B2B2B;color:#eee}
+#header{background:linear-gradient(135deg,#DD1D21,#a01518);padding:8px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #FBCE07;z-index:1000;position:relative;flex-wrap:wrap;gap:8px}
+#header h1{font-size:1.2em;color:#FBCE07}
+#header .subtitle{font-size:0.8em;color:rgba(255,255,255,0.8)}
+#storm-select{background:#404040;color:#eee;border:1px solid #FBCE07;padding:5px 10px;border-radius:5px;font-size:0.9em;max-width:320px;cursor:pointer}
+#storm-select optgroup{background:#333;color:#FBCE07;font-weight:bold}
+#storm-select option{background:#404040;color:#eee}
 #main-container{display:flex;height:calc(100vh - 54px)}
 #map-container{flex:1;position:relative}
 #map{width:100%;height:100%}
-#sidebar{width:380px;background:#16213e;overflow-y:auto;padding:12px;border-left:2px solid #0f3460}
-#time-control{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);z-index:1000;background:rgba(22,33,62,0.95);border:1px solid #e94560;border-radius:10px;padding:12px 20px;width:700px;max-width:90%;backdrop-filter:blur(10px)}
-#time-display{text-align:center;font-size:1.3em;font-weight:bold;color:#e94560;margin-bottom:6px;font-family:'Courier New',monospace}
-#time-slider{width:100%;cursor:pointer;accent-color:#e94560;height:6px}
+#sidebar{width:380px;background:#333;overflow-y:auto;padding:12px;border-left:2px solid #404040}
+#time-control{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);z-index:1000;background:rgba(43,43,43,0.95);border:1px solid #FBCE07;border-radius:10px;padding:12px 20px;width:700px;max-width:90%;backdrop-filter:blur(10px)}
+#time-display{text-align:center;font-size:1.3em;font-weight:bold;color:#FBCE07;margin-bottom:6px;font-family:'Courier New',monospace}
+#time-slider{width:100%;cursor:pointer;accent-color:#FBCE07;height:6px}
 #time-buttons{display:flex;justify-content:center;gap:8px;margin-top:6px}
-#time-buttons button{background:#0f3460;color:#eee;border:1px solid #e94560;padding:4px 14px;border-radius:5px;cursor:pointer;font-size:0.85em}
-#time-buttons button:hover{background:#e94560}
-#time-buttons button.active{background:#e94560}
+#time-buttons button{background:#404040;color:#eee;border:1px solid #FBCE07;padding:4px 14px;border-radius:5px;cursor:pointer;font-size:0.85em}
+#time-buttons button:hover{background:#DD1D21}
+#time-buttons button.active{background:#DD1D21}
 #speed-label{color:#aaa;font-size:0.75em;text-align:center;margin-top:4px}
 .section{margin-bottom:14px}
-.section-title{font-size:0.95em;color:#e94560;border-bottom:1px solid #e94560;padding-bottom:4px;margin-bottom:8px;font-weight:bold}
-#storm-info{background:#0f3460;border-radius:8px;padding:10px;font-size:0.85em;line-height:1.6}
+.section-title{font-size:0.95em;color:#FBCE07;border-bottom:1px solid #FBCE07;padding-bottom:4px;margin-bottom:8px;font-weight:bold}
+#storm-info{background:#404040;border-radius:8px;padding:10px;font-size:0.85em;line-height:1.6}
 #storm-info .label{color:#aaa}
 #storm-info .value{color:#fff;font-weight:bold}
 .cat-5{color:#ff6ee2}.cat-4{color:#ff3333}.cat-3{color:#ff8800}.cat-2{color:#ffcc00}.cat-1{color:#ffff66}.ts{color:#66ccff}.td{color:#88ddaa}
 #buoy-table{width:100%;border-collapse:collapse;font-size:0.78em}
-#buoy-table th{background:#0f3460;color:#e94560;padding:5px 4px;text-align:left;position:sticky;top:0}
-#buoy-table td{padding:4px;border-bottom:1px solid #1a1a3e}
-#buoy-table tr:hover{background:rgba(233,69,96,0.1)}
+#buoy-table th{background:#404040;color:#FBCE07;padding:5px 4px;text-align:left;position:sticky;top:0}
+#buoy-table td{padding:4px;border-bottom:1px solid #2B2B2B}
+#buoy-table tr:hover{background:rgba(251,206,7,0.08)}
 .max-cell{font-weight:bold}
 .legend-item{display:flex;align-items:center;gap:6px;font-size:0.8em;margin:3px 0}
 .legend-color{width:14px;height:14px;border-radius:3px;border:1px solid #555}
-#advisory-info{background:#0f3460;border-radius:8px;padding:8px 10px;font-size:0.82em}
-.leaflet-popup-content-wrapper{background:#16213e;color:#eee;border:1px solid #e94560}
-.leaflet-popup-tip{background:#16213e}
+#advisory-info{background:#404040;border-radius:8px;padding:8px 10px;font-size:0.82em}
+.leaflet-popup-content-wrapper{background:#333;color:#eee;border:1px solid #FBCE07}
+.leaflet-popup-tip{background:#333}
 .leaflet-popup-content{font-size:0.85em;line-height:1.5}
-.leaflet-popup-content .popup-title{color:#e94560;font-weight:bold;font-size:1.1em}
+.leaflet-popup-content .popup-title{color:#FBCE07;font-weight:bold;font-size:1.1em}
 .buoy-popup-table{width:100%;font-size:0.85em}
 .buoy-popup-table td{padding:2px 6px}
 .buoy-popup-table .label{color:#aaa}
-.no-forecast-note{color:#ffcc00;font-style:italic;font-size:0.85em;padding:6px;background:rgba(255,204,0,0.1);border-radius:4px;margin-top:4px}
+.no-forecast-note{color:#FBCE07;font-style:italic;font-size:0.85em;padding:6px;background:rgba(251,206,7,0.1);border-radius:4px;margin-top:4px}
 @keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.2);opacity:0.8}}
 #sidebar-tabs{display:flex;gap:4px;margin-bottom:10px}
-#sidebar-tabs button{flex:1;background:#0f3460;color:#aaa;border:1px solid #0f3460;padding:6px 0;border-radius:5px 5px 0 0;cursor:pointer;font-size:0.85em;font-weight:bold}
-#sidebar-tabs button.active{background:#e94560;color:#fff;border-color:#e94560}
+#sidebar-tabs button{flex:1;background:#404040;color:#aaa;border:1px solid #404040;padding:6px 0;border-radius:5px 5px 0 0;cursor:pointer;font-size:0.85em;font-weight:bold}
+#sidebar-tabs button.active{background:#DD1D21;color:#fff;border-color:#DD1D21}
 #sidebar-tabs button:hover{color:#fff}
 .sidebar-panel{display:none}
 .sidebar-panel.active{display:block}
-#ts-panel .ts-chart-wrap{margin-bottom:10px;background:#0f3460;border-radius:6px;padding:8px}
-#ts-panel .ts-chart-title{font-size:0.82em;color:#e94560;margin-bottom:4px;font-weight:bold}
+#ts-panel .ts-chart-wrap{margin-bottom:10px;background:#404040;border-radius:6px;padding:8px}
+#ts-panel .ts-chart-title{font-size:0.82em;color:#FBCE07;margin-bottom:4px;font-weight:bold}
 #ts-panel canvas{width:100%;border-radius:4px;cursor:crosshair}
-#ts-selected{background:#0f3460;border-radius:8px;padding:10px;font-size:0.85em;margin-bottom:10px}
+#ts-selected{background:#404040;border-radius:8px;padding:10px;font-size:0.85em;margin-bottom:10px}
 #ts-selected .label{color:#aaa}
 #ts-selected .value{color:#fff;font-weight:bold}
-.buoy-selected{box-shadow:0 0 12px #fff,0 0 24px #e94560 !important;border:3px solid #fff !important}
+.buoy-selected{box-shadow:0 0 12px #FBCE07,0 0 24px #DD1D21 !important;border:3px solid #FBCE07 !important}
 </style>
 </head>
 <body>
@@ -1308,7 +1309,7 @@ function drawChart(canvasId,fields,colors,fcstColors,unit,fcst,ndbc,ndbcFields){
   ctx.fillStyle='rgba(255,255,255,0.03)';
   ctx.fillRect(simX,pad.t,pad.l+pw-simX,ph);
   // Sim time line
-  ctx.strokeStyle='#e94560';ctx.lineWidth=1.5;ctx.setLineDash([4,4]);
+  ctx.strokeStyle='#DD1D21';ctx.lineWidth=1.5;ctx.setLineDash([4,4]);
   ctx.beginPath();ctx.moveTo(simX,pad.t);ctx.lineTo(simX,pad.t+ph);ctx.stroke();
   ctx.setLineDash([]);
 
